@@ -6,7 +6,6 @@ import {
   Lock,
   LogOut,
   Pill,
-  RefreshCw,
   ShieldCheck,
   Stethoscope,
   Ticket,
@@ -23,7 +22,7 @@ interface TopBarProps {
   onOpenLogin: (role?: UserRole) => void;
 }
 
-const ROLE_TABS: {
+export const ROLE_TABS: {
   id: RoleView;
   label: string;
   shortLabel: string;
@@ -38,11 +37,11 @@ const ROLE_TABS: {
     allowedFor: ['patient', 'admin'],
   },
   {
-    id: 'counter',
-    label: 'Ticket Counter',
-    shortLabel: 'Counter',
-    icon: Ticket,
-    allowedFor: ['doctor', 'admin'],
+    id: 'pharmacy',
+    label: 'Nearby Medical Store',
+    shortLabel: 'Pharmacy',
+    icon: Pill,
+    allowedFor: ['patient', 'admin'],
   },
   {
     id: 'doctor',
@@ -59,11 +58,11 @@ const ROLE_TABS: {
     allowedFor: ['doctor', 'admin'],
   },
   {
-    id: 'pharmacy',
-    label: 'Nearby Medical Store',
-    shortLabel: 'Pharmacy',
-    icon: Pill,
-    allowedFor: ['patient', 'admin'],
+    id: 'counter',
+    label: 'Ticket Counter',
+    shortLabel: 'Counter',
+    icon: Ticket,
+    allowedFor: ['doctor', 'admin'],
   },
   {
     id: 'admin',
@@ -80,7 +79,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onGoHome,
   onOpenLogin,
 }) => {
-  const { state, session, logout, syncMode, resetDemoData } = useHms();
+  const { state, session, logout, syncMode } = useHms();
+
+  if (!session) return null;
 
   const activeQueueCount = state.queue.filter(
     (q) => q.status === 'Waiting' || q.status === 'In Consultation'
@@ -89,21 +90,21 @@ export const TopBar: React.FC<TopBarProps> = ({
     (l) => l.status !== 'Report Ready'
   ).length;
 
-  const visibleTabs = session
-    ? ROLE_TABS.filter((tab) => tab.allowedFor.includes(session.role))
-    : ROLE_TABS;
+  const visibleTabs = ROLE_TABS.filter((tab) =>
+    tab.allowedFor.includes(session.role)
+  );
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md shadow-xs no-print">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          {/* Brand + Live Sync Indicator */}
+          {/* Brand + Signed-in Role Identity */}
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onGoHome}
               className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F766E] text-white shadow-sm hover:bg-[#0d655e] cursor-pointer"
-              title="Back to MediSync Hospital Landing Page"
+              title="MediSync Home"
             >
               <Activity className="h-5 w-5" />
             </button>
@@ -126,16 +127,17 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                {session
-                  ? `Signed in: ${session.name} (${session.role.toUpperCase()}${
-                      session.department ? ` • ${session.department}` : ''
-                    })`
-                  : 'Demo Mode • Multi-Tab Real-Time Synchronization'}
+                Signed in as{' '}
+                <strong className="text-[#0F172A]">{session.name}</strong> (
+                <span className="font-bold uppercase text-[#0F766E]">
+                  {session.role}
+                </span>
+                {session.department ? ` • ${session.department}` : ''})
               </p>
             </div>
           </div>
 
-          {/* Right Controls: Home, RBAC Switch Role / Logout, Reset Demo */}
+          {/* Session Controls */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -145,56 +147,32 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Home className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Landing</span>
             </button>
-
-            {session ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onOpenLogin(session.role)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F766E]/30 bg-[#CCFBF1]/40 px-3 py-1.5 text-xs font-bold text-[#0F766E] hover:bg-[#CCFBF1] cursor-pointer"
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  Switch Role
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    logout();
-                    onGoHome();
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-[#EF4444] cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Logout
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onOpenLogin('patient')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0d655e] cursor-pointer"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Role Login
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={resetDemoData}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-[#0F766E]/40 hover:bg-[#CCFBF1]/40 hover:text-[#0F766E] cursor-pointer"
-              title="Restore initial seeded Indian hospital records across all tabs"
+              onClick={() => onOpenLogin(session.role)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F766E]/30 bg-[#CCFBF1]/40 px-3 py-1.5 text-xs font-bold text-[#0F766E] hover:bg-[#CCFBF1] cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Reset Demo Data</span>
+              <Lock className="h-3.5 w-3.5" />
+              Switch Role
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                onGoHome();
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-[#EF4444] cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Logout
             </button>
           </div>
         </div>
 
-        {/* Role-Filtered Navigation Tabs */}
+        {/* Strict Role-Filtered Navigation */}
         <div className="-mb-px flex items-center gap-1.5 overflow-x-auto pb-2.5 pt-1">
           <span className="mr-1 hidden text-[11px] font-semibold uppercase tracking-wider text-slate-400 lg:inline">
-            {session ? `${session.role} Access:` : 'Quick Demo:'}
+            {session.role} Workspace:
           </span>
           {visibleTabs.map((tab) => {
             const Icon = tab.icon;

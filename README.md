@@ -1,6 +1,6 @@
 # MediSync HMS — Real-Time Hospital Management System
 
-> **Live Demo:** _Deploying to Vercel — URL updated upon deployment_
+> **Live Demo:** [https://medisync-hms.vercel.app](https://medisync-hms.vercel.app)
 
 **MediSync HMS** is a full-stack, real-time Hospital Management System built with React, TypeScript, Tailwind CSS, and a hybrid **Supabase Realtime + Zero-Config `localStorage`/`BroadcastChannel`** synchronization engine. Designed around realistic Indian clinical workflows, it connects **Patient Portal**, **Online Ticket Counter**, **Doctor Console**, **Laboratory System**, and **Nearby Medical Stores** with sub-second cross-tab and multi-module state updates.
 

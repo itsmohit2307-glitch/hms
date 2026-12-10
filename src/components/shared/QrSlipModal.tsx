@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Printer, X, Stethoscope, CalendarClock } from 'lucide-react';
+import { Download, Printer, X, Stethoscope, CalendarClock } from 'lucide-react';
 import type { Doctor, Patient, Prescription, QueueEntry } from '../../types/hms';
 import { PriorityBadge } from './StatusBadge';
 
@@ -17,6 +17,7 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
   doctor,
   onClose,
 }) => {
+  const qrContainerRef = useRef<HTMLDivElement | null>(null);
   const qrPayload = JSON.stringify({
     type: 'MEDISYNC_TOKEN',
     token: entry.tokenNumber,
@@ -26,6 +27,38 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
     priority: entry.priority,
     slot: entry.timeSlot,
   });
+
+  const handleDownloadSlip = () => {
+    const svgEl = qrContainerRef.current?.querySelector('svg');
+    const svgMarkup = svgEl ? svgEl.outerHTML : '';
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"><title>MediSync Token #${entry.tokenNumber}</title>
+<style>body{font-family:system-ui,sans-serif;padding:32px;background:#F8FAFC;color:#0F172A}
+.card{max-width:380px;margin:0 auto;background:#fff;border:2px dashed #0F766E;border-radius:16px;padding:24px;text-align:center}
+h1{font-size:12px;letter-spacing:2px;color:#0F766E;margin:0}
+.num{font-size:40px;font-weight:800;margin:8px 0}
+.meta{text-align:left;background:#F8FAFC;padding:12px;border-radius:10px;font-size:13px;line-height:1.7}
+</style></head><body>
+<div class="card">
+<h1>MEDISYNC HOSPITAL — OPD TOKEN SLIP</h1>
+<div class="num">#${entry.tokenNumber}</div>
+<p>${entry.priority} • ${entry.bookingSource} • ${entry.consultationMode}</p>
+<div style="margin:16px 0">${svgMarkup}</div>
+<div class="meta">
+<div><strong>Patient:</strong> ${patient.name} (${patient.age}y/${patient.gender[0]})</div>
+<div><strong>ABHA ID:</strong> ${patient.abhaId}</div>
+<div><strong>Doctor:</strong> ${doctor.name}</div>
+<div><strong>Room:</strong> ${entry.department} (${doctor.roomNumber})</div>
+<div><strong>Slot:</strong> ${entry.appointmentDate} • ${entry.timeSlot}</div>
+</div></div></body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MediSync_Token_${entry.tokenNumber}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
@@ -57,7 +90,10 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
             {entry.bookingSource} • {entry.consultationMode}
           </p>
 
-          <div className="my-4 inline-flex rounded-xl bg-white p-3 shadow-xs border border-slate-200">
+          <div
+            ref={qrContainerRef}
+            className="my-4 inline-flex rounded-xl bg-white p-3 shadow-xs border border-slate-200"
+          >
             <QRCodeSVG value={qrPayload} size={136} level="M" />
           </div>
 
@@ -87,13 +123,21 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 flex justify-end gap-2 no-print">
+        <div className="mt-4 flex flex-wrap justify-end gap-2 no-print">
           <button
             type="button"
             onClick={onClose}
             className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
           >
             Close
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadSlip}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F766E]/30 bg-[#CCFBF1]/50 px-3.5 py-2 text-xs font-bold text-[#0F766E] hover:bg-[#CCFBF1] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download Slip
           </button>
           <button
             type="button"

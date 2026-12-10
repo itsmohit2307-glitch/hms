@@ -28,6 +28,10 @@ flowchart LR
 
 ## Core Modules & End-to-End Workflows
 
+0. **Public Hospital Landing Page & Role-Based Login (RBAC)**
+   - **Landing Page:** Live hospital pulse strip (currently serving token, active OPDs, waiting queue, avg wait ETA), specialist & department preview with consultation fees and room numbers, 6-module capability showcase, 4-step clinical workflow, and trust/ABHA compliance strip.
+   - **Unified RBAC Login:** Role-based login modal for **Patient**, **Doctor**, and **Admin** with one-click demo credential autofill, `localStorage` session persistence, `BroadcastChannel` cross-tab session sync, and role-scoped navigation.
+
 1. **Patient Portal**
    - **Smart Symptom Triage:** Typing symptoms (e.g., *"Chest pain & high BP"*, *"Right knee joint pain"*, *"Child fever"*) automatically suggests the target department and triage priority.
    - **Online Appointment Booking:** Select Department, Specialist Doctor (with fee, qualification, rating, and room number), Date, Time Slot, and Consultation Mode (**In-Person OPD** or **Online Video Meet**).
@@ -53,6 +57,11 @@ flowchart LR
    - **4 Seeded Local Pharmacies:** *Jan Aushadhi Kendra*, *Apollo Pharmacy*, *MedPlus Health*, and *Wellness Forever* with distance, timings, contact info, real-time medicine stock (`In Stock`, `Low Stock`, `Out of Stock`), and an interactive SVG hospital-to-pharmacy route preview.
    - **Prescription ID / QR Lookup:** Select or scan any Rx code (`RX-2026-101`, `RX-2026-102`, or newly dispatched prescriptions).
    - **Generic Salt Comparator:** Side-by-side branded vs. generic salt pricing with percentage savings (e.g., *Augmentin 625 Duo ₹220 → Amoxycillin + Clavulanic Acid Generic ₹48*), 1-click generic switch, and **Store Pickup Reservation** (with Pickup PIN) or **Home Delivery** checkout.
+
+6. **Admin Console**
+   - **Live Hospital KPIs:** Total tokens issued, waiting vs. completed throughput, active emergencies, average wait time, and estimated OPD fee revenue (`₹`).
+   - **Doctor & OPD Slot Management:** Add new specialists, edit consultation fees/rooms/status (`Available`, `In OPD`, `On Break`, `On Leave`), and toggle individual OPD time slots live across the Landing Page and Patient Portal.
+   - **Live Activity & Safe Reset:** Real-time OPD/Lab/Pharmacy event feed and confirmation-guarded demo data reset.
 
 ---
 

@@ -16,22 +16,43 @@ import {
 } from 'lucide-react';
 import { AVAILABLE_LAB_TESTS } from '../../data/seedData';
 import { useHms } from '../../store/hmsStore';
-import type { PrescribedMedicine, Prescription, Vitals } from '../../types/hms';
-import { PriorityBadge, QueueStatusBadge } from '../shared/StatusBadge';
+import type {
+  LabOrder,
+  PrescribedMedicine,
+  Prescription,
+  Vitals,
+} from '../../types/hms';
+import {
+  LabStatusBadge,
+  PriorityBadge,
+  QueueStatusBadge,
+} from '../shared/StatusBadge';
 import { PrescriptionModal } from '../shared/QrSlipModal';
+import { ReportModal } from '../shared/ReportModal';
 
-export const DoctorConsole: React.FC = () => {
+interface DoctorConsoleProps {
+  defaultDoctorId?: string;
+}
+
+export const DoctorConsole: React.FC<DoctorConsoleProps> = ({
+  defaultDoctorId,
+}) => {
   const {
     state,
     sortedQueue,
     callNextPatient,
     startConsultation,
+    holdQueueToken,
+    completeConsultation,
     updateQueueVitals,
     dispatchPrescription,
   } = useHms();
 
-  const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>('all');
+  const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>(
+    defaultDoctorId || 'all'
+  );
   const [selectedQueueId, setSelectedQueueId] = useState<string>('');
+  const [viewingLabOrder, setViewingLabOrder] = useState<LabOrder | null>(null);
 
   // Prescription Builder State
   const [diagnosis, setDiagnosis] = useState('');
@@ -129,6 +150,7 @@ export const DoctorConsole: React.FC = () => {
         duration: medDuration,
         brandPrice: item.brandPrice,
         genericPrice: item.genericPrice,
+        allergyClasses: item.allergyClasses ?? [],
       },
     ]);
   };
@@ -179,6 +201,40 @@ export const DoctorConsole: React.FC = () => {
   };
 
   const waitingCount = visibleQueue.filter((q) => q.status === 'Waiting').length;
+
+  const activePatientLabs = useMemo(() => {
+    if (!activePatient) return [];
+    return state.labOrders.filter((l) => l.patientId === activePatient.id);
+  }, [activePatient, state.labOrders]);
+
+  const allergyConflicts = useMemo(() => {
+    if (!activePatient || activePatient.allergies.length === 0) return [];
+    const allergiesLower = activePatient.allergies.map((a) => a.toLowerCase());
+    const conflicts: string[] = [];
+
+    const picked = state.medicineCatalog.find((m) => m.id === medPickId);
+    if (picked?.allergyClasses) {
+      for (const cls of picked.allergyClasses) {
+        if (allergiesLower.some((a) => cls.toLowerCase().includes(a) || a.includes(cls.toLowerCase()))) {
+          conflicts.push(
+            `Selected medicine "${picked.brandName}" (${cls}) conflicts with patient allergy: ${activePatient.allergies.join(', ')}`
+          );
+        }
+      }
+    }
+
+    for (const m of medicines) {
+      const classes = m.allergyClasses ?? [];
+      for (const cls of classes) {
+        if (allergiesLower.some((a) => cls.toLowerCase().includes(a) || a.includes(cls.toLowerCase()))) {
+          conflicts.push(
+            `Prescribed "${m.brandName}" (${cls}) conflicts with patient allergy: ${activePatient.allergies.join(', ')}`
+          );
+        }
+      }
+    }
+    return Array.from(new Set(conflicts));
+  }, [activePatient, medPickId, medicines, state.medicineCatalog]);
 
   return (
     <div className="space-y-6">
@@ -307,26 +363,53 @@ export const DoctorConsole: React.FC = () => {
                       {entry.symptoms}
                     </p>
 
-                    <div className="mt-2.5 flex items-center justify-between">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5">
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
                         {entry.consultationMode === 'Online Video Meet' && (
                           <Video className="h-3 w-3 text-[#0F766E]" />
                         )}
                         {entry.consultationMode}
                       </span>
-                      {entry.status === 'Waiting' && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            startConsultation(entry.id);
-                            setSelectedQueueId(entry.id);
-                          }}
-                          className="rounded-lg bg-[#0F766E] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0d655e] cursor-pointer"
-                        >
-                          Start Consult
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(entry.status === 'Waiting' ||
+                          entry.status === 'On Hold') && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              startConsultation(entry.id);
+                              setSelectedQueueId(entry.id);
+                            }}
+                            className="rounded-lg bg-[#0F766E] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0d655e] cursor-pointer"
+                          >
+                            Start Consult
+                          </button>
+                        )}
+                        {entry.status !== 'Completed' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              holdQueueToken(entry.id);
+                            }}
+                            className="rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-bold text-purple-700 hover:bg-purple-100 cursor-pointer"
+                          >
+                            {entry.status === 'On Hold' ? 'Resume' : 'Hold / Skip'}
+                          </button>
+                        )}
+                        {entry.status === 'In Consultation' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              completeConsultation(entry.id);
+                            }}
+                            className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            Complete
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -376,10 +459,30 @@ export const DoctorConsole: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                  <span className="rounded-md bg-white px-2 py-0.5 font-mono border border-slate-200">
+                    ABHA: {activePatient.abhaId}
+                  </span>
+                  <span className="rounded-md bg-white px-2 py-0.5 font-bold text-[#EF4444] border border-slate-200">
+                    Blood: {activePatient.bloodGroup}
+                  </span>
+                </div>
+
                 {activePatient.allergies.length > 0 && (
                   <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-[#EF4444] border border-rose-200">
-                    <ShieldAlert className="h-3.5 w-3.5" />
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                     Allergy Alert: {activePatient.allergies.join(', ')}
+                  </div>
+                )}
+
+                {allergyConflicts.length > 0 && (
+                  <div className="mt-2 space-y-1 rounded-lg bg-[#EF4444] px-3 py-2 text-xs font-bold text-white shadow-xs">
+                    {allergyConflicts.map((msg) => (
+                      <div key={msg} className="flex items-center gap-1.5">
+                        <ShieldAlert className="h-4 w-4 shrink-0" />
+                        <span>CONFLICT WARNING: {msg}</span>
+                      </div>
+                    ))}
                   </div>
                 )}
 
@@ -584,6 +687,39 @@ export const DoctorConsole: React.FC = () => {
                 )}
               </div>
 
+              {activePatientLabs.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                  <p className="text-xs font-bold text-[#0F172A]">
+                    Patient Diagnostic Lab Orders ({activePatientLabs.length})
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {activePatientLabs.map((lab) => (
+                      <div
+                        key={lab.id}
+                        className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="font-mono font-bold text-slate-700">
+                          {lab.orderCode}
+                        </span>
+                        <span className="font-semibold text-[#0F172A]">
+                          {lab.testName}
+                        </span>
+                        <LabStatusBadge status={lab.status} />
+                        {lab.status === 'Report Ready' && (
+                          <button
+                            type="button"
+                            onClick={() => setViewingLabOrder(lab)}
+                            className="font-bold text-[#0F766E] underline cursor-pointer"
+                          >
+                            View Report
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0d655e] cursor-pointer"
@@ -595,6 +731,15 @@ export const DoctorConsole: React.FC = () => {
           )}
         </section>
       </div>
+
+      {viewingLabOrder && activePatient && (
+        <ReportModal
+          order={viewingLabOrder}
+          patient={activePatient}
+          doctor={state.doctors.find((d) => d.id === viewingLabOrder.doctorId)}
+          onClose={() => setViewingLabOrder(null)}
+        />
+      )}
 
       {dispatchedRx && (
         <PrescriptionModal

@@ -54,7 +54,14 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
   onSelectPatientId,
   onJumpToPharmacy,
 }) => {
-  const { state, sortedQueue, currentlyServing, bookAppointment } = useHms();
+  const {
+    state,
+    sortedQueue,
+    currentlyServing,
+    bookAppointment,
+    cancelQueueToken,
+    rescheduleQueueToken,
+  } = useHms();
 
   const patient =
     state.patients.find((p) => p.id === selectedPatientId) ?? state.patients[0];
@@ -76,6 +83,8 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
   const [activeRx, setActiveRx] = useState<Prescription | null>(null);
   const [activeReport, setActiveReport] = useState<LabOrder | null>(null);
   const [videoRoomLink, setVideoRoomLink] = useState<string | null>(null);
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [rescheduleSlot, setRescheduleSlot] = useState('');
 
   const deptDoctors = useMemo(
     () => state.doctors.filter((d) => d.department === department),
@@ -145,10 +154,16 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
       sortedQueue.find(
         (q) =>
           q.patientId === patient?.id &&
-          (q.status === 'Waiting' || q.status === 'In Consultation')
+          (q.status === 'Waiting' ||
+            q.status === 'In Consultation' ||
+            q.status === 'On Hold')
       ),
     [sortedQueue, patient?.id]
   );
+
+  const activeTokenDoctor = patientActiveToken
+    ? state.doctors.find((d) => d.id === patientActiveToken.doctorId)
+    : undefined;
 
   const waitingAheadCount = useMemo(() => {
     if (!patientActiveToken) return 0;
@@ -210,7 +225,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
 
           <div className="flex items-center gap-2">
             <label htmlFor="patient-select" className="text-xs font-semibold text-slate-500">
-              Switch Patient:
+              Family Profile Switcher:
             </label>
             <select
               id="patient-select"
@@ -227,6 +242,16 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
             </select>
           </div>
         </div>
+        {patient && patient.allergies.length > 0 && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/8 px-3.5 py-2 text-xs text-[#EF4444]">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>Allergy Alert:</strong> Known sensitivity to{' '}
+              <span className="underline">{patient.allergies.join(', ')}</span>{' '}
+              — flagged automatically in Doctor e-Prescription Console.
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Live OPD Token Tracker */}
@@ -291,46 +316,126 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
           </div>
 
           {patientActiveToken ? (
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500">Your Token</p>
-                <p className="mt-1 font-mono text-2xl font-extrabold text-[#0F766E]">
-                  #{patientActiveToken.tokenNumber}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500">Live Status</p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  <QueueStatusBadge status={patientActiveToken.status} />
+            <div className="mt-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
+                  <p className="text-[11px] font-semibold text-slate-500">Your Token</p>
+                  <p className="mt-1 font-mono text-2xl font-extrabold text-[#0F766E]">
+                    #{patientActiveToken.tokenNumber}
+                  </p>
+                  <p className="text-[10px] font-semibold text-slate-500">
+                    Slot: {patientActiveToken.timeSlot}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
+                  <p className="text-[11px] font-semibold text-slate-500">Live Status</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    <QueueStatusBadge status={patientActiveToken.status} />
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
+                  <p className="text-[11px] font-semibold text-slate-500">Est. Wait Time</p>
+                  <p className="mt-1 flex items-center gap-1 text-lg font-bold text-[#0F172A]">
+                    <Clock className="h-4 w-4 text-[#F59E0B]" />
+                    {patientActiveToken.status === 'In Consultation'
+                      ? 'Now!'
+                      : patientActiveToken.status === 'On Hold'
+                        ? 'On Hold'
+                        : `~${estimatedWaitMins} mins`}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
+                  <p className="text-[11px] font-semibold text-slate-500">Mode & Triage</p>
+                  <div className="mt-1 flex flex-col gap-1">
+                    <PriorityBadge priority={patientActiveToken.priority} />
+                    {patientActiveToken.videoMeetLink && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVideoRoomLink(patientActiveToken.videoMeetLink!)
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F766E] hover:underline cursor-pointer"
+                      >
+                        <Video className="h-3 w-3" />
+                        Join Video Meet
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500">Est. Wait Time</p>
-                <p className="mt-1 flex items-center gap-1 text-lg font-bold text-[#0F172A]">
-                  <Clock className="h-4 w-4 text-[#F59E0B]" />
-                  {patientActiveToken.status === 'In Consultation'
-                    ? 'Now!'
-                    : `~${estimatedWaitMins} mins`}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#F8FAFC] p-3 border border-slate-200">
-                <p className="text-[11px] font-semibold text-slate-500">Mode & Triage</p>
-                <div className="mt-1 flex flex-col gap-1">
-                  <PriorityBadge priority={patientActiveToken.priority} />
-                  {patientActiveToken.videoMeetLink && (
+
+              {(patientActiveToken.status === 'Waiting' ||
+                patientActiveToken.status === 'On Hold') && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
+                  <span className="text-slate-600">
+                    Need to adjust your visit? Reschedule slot or cancel token:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!rescheduleOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRescheduleSlot(
+                            activeTokenDoctor?.availableSlots[0] ??
+                              patientActiveToken.timeSlot
+                          );
+                          setRescheduleOpen(true);
+                        }}
+                        className="rounded-lg border border-[#0F766E]/30 bg-white px-3 py-1 font-bold text-[#0F766E] hover:bg-[#CCFBF1]/40 cursor-pointer"
+                      >
+                        Reschedule Slot
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={rescheduleSlot}
+                          onChange={(e) => setRescheduleSlot(e.target.value)}
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                        >
+                          {(
+                            activeTokenDoctor?.availableSlots ?? [
+                              '10:30 AM',
+                              '11:30 AM',
+                              '04:00 PM',
+                            ]
+                          ).map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            rescheduleQueueToken(
+                              patientActiveToken.id,
+                              rescheduleSlot
+                            );
+                            setRescheduleOpen(false);
+                          }}
+                          className="rounded-lg bg-[#0F766E] px-2.5 py-1 font-bold text-white cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRescheduleOpen(false)}
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-600 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={() =>
-                        setVideoRoomLink(patientActiveToken.videoMeetLink!)
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F766E] hover:underline cursor-pointer"
+                      onClick={() => cancelQueueToken(patientActiveToken.id)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1 font-bold text-[#EF4444] hover:bg-rose-100 cursor-pointer"
                     >
-                      <Video className="h-3 w-3" />
-                      Join Video Meet
+                      Cancel Token
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           ) : (
             <div className="mt-4 flex items-center justify-between rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4">
@@ -562,20 +667,25 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({
                 Available Time Slots
               </label>
               <div className="mt-1.5 flex flex-wrap gap-2">
-                {selectedDoctor?.availableSlots.map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setTimeSlot(slot)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      timeSlot === slot
-                        ? 'border-[#0F766E] bg-[#0F766E] text-white'
-                        : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:border-[#0F766E]/50'
-                    }`}
-                  >
-                    {slot}
-                  </button>
-                ))}
+                {selectedDoctor?.availableSlots.map((slot) => {
+                  const isDisabled =
+                    selectedDoctor.disabledSlots?.includes(slot) ?? false;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => setTimeSlot(slot)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 disabled:line-through ${
+                        timeSlot === slot && !isDisabled
+                          ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                          : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:border-[#0F766E]/50'
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

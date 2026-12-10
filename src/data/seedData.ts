@@ -413,6 +413,7 @@ const SEED_MEDICINE_CATALOG: MedicineCatalogItem[] = [
     category: 'Antibiotic',
     brandPrice: 220,
     genericPrice: 48,
+    allergyClasses: ['Penicillin'],
   },
   {
     id: 'med-2',
@@ -485,8 +486,55 @@ const SEED_MEDICINE_CATALOG: MedicineCatalogItem[] = [
     category: 'Antiallergic',
     brandPrice: 235,
     genericPrice: 39,
+    allergyClasses: [],
+  },
+  {
+    id: 'med-10',
+    brandName: 'Septran DS',
+    genericSalt: 'Sulfamethoxazole 800mg + Trimethoprim 160mg',
+    strength: '960 mg',
+    category: 'Antibiotic (Sulfa)',
+    brandPrice: 65,
+    genericPrice: 18,
+    allergyClasses: ['Sulfa Drugs'],
+  },
+  {
+    id: 'med-11',
+    brandName: 'Combiflam Tablet',
+    genericSalt: 'Ibuprofen 400mg + Paracetamol 325mg',
+    strength: '725 mg',
+    category: 'Analgesic / NSAID',
+    brandPrice: 45,
+    genericPrice: 14,
+    allergyClasses: ['NSAIDs'],
   },
 ];
+
+export const DEMO_CREDENTIALS = {
+  patient: {
+    identifier: '91-4520-8812-3014',
+    secret: '123456',
+    userId: 'pat-1',
+    name: 'Aarav Sharma',
+    subtitle: 'ABHA ID / Phone (+91 98765 43210)',
+  },
+  doctor: {
+    identifier: 'DOC-CARD-101',
+    secret: 'medisync@doc',
+    userId: 'doc-1',
+    name: 'Dr. Arvind Kulkarni',
+    department: 'Cardiology' as Department,
+    subtitle: 'Staff ID • Cardiology OPD-101',
+  },
+  admin: {
+    identifier: 'ADM-MED-001',
+    secret: 'medisync@admin',
+    userId: 'adm-1',
+    name: 'Dr. Vikram Sethi (Medical Supt.)',
+    department: 'Administration' as const,
+    subtitle: 'Hospital Admin Console',
+  },
+};
 
 const SEED_PHARMACIES: PharmacyStore[] = [
   {

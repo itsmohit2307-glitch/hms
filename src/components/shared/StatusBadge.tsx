@@ -44,6 +44,20 @@ export const QueueStatusBadge: React.FC<{ status: QueueStatus }> = ({
       </span>
     );
   }
+  if (status === 'On Hold') {
+    return (
+      <span className="inline-flex items-center rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-semibold text-purple-800">
+        On Hold
+      </span>
+    );
+  }
+  if (status === 'Cancelled') {
+    return (
+      <span className="inline-flex items-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+        Cancelled
+      </span>
+    );
+  }
   if (status === 'Completed') {
     return (
       <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">

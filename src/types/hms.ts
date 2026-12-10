@@ -1,9 +1,21 @@
+export type UserRole = 'patient' | 'doctor' | 'admin';
+
 export type RoleView =
   | 'patient'
   | 'counter'
   | 'doctor'
   | 'lab'
-  | 'pharmacy';
+  | 'pharmacy'
+  | 'admin';
+
+export interface AuthSession {
+  role: UserRole;
+  userId: string;
+  name: string;
+  department?: Department | 'Administration';
+  identifier: string;
+  loggedInAt: string;
+}
 
 export type Department =
   | 'Cardiology'
@@ -16,6 +28,7 @@ export type PriorityLevel = 'Normal' | 'Senior Citizen' | 'Emergency';
 export type QueueStatus =
   | 'Waiting'
   | 'In Consultation'
+  | 'On Hold'
   | 'Completed'
   | 'Cancelled';
 
@@ -50,7 +63,8 @@ export interface Doctor {
   rating: number;
   roomNumber: string;
   availableSlots: string[];
-  status: 'Available' | 'In OPD' | 'On Break';
+  disabledSlots?: string[];
+  status: 'Available' | 'In OPD' | 'On Break' | 'On Leave';
 }
 
 export interface Vitals {
@@ -88,6 +102,7 @@ export interface PrescribedMedicine {
   duration: string;
   brandPrice: number;
   genericPrice: number;
+  allergyClasses?: string[];
 }
 
 export interface Prescription {
@@ -152,6 +167,7 @@ export interface MedicineCatalogItem {
   category: string;
   brandPrice: number;
   genericPrice: number;
+  allergyClasses?: string[];
 }
 
 export interface StoreStockItem {

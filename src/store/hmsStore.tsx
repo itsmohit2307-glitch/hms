@@ -14,9 +14,11 @@ import {
 } from '../data/seedData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
+  AuthSession,
   BookingSource,
   ConsultationMode,
   Department,
+  Doctor,
   HmsState,
   LabOrder,
   LabParameter,
@@ -31,6 +33,7 @@ import type {
 } from '../types/hms';
 
 const STORAGE_KEY = 'medisync_hms_state_v1';
+const SESSION_STORAGE_KEY = 'medisync_hms_session_v1';
 const CHANNEL_NAME = 'medisync_hms_sync_v1';
 
 export interface SyncToast {
@@ -82,8 +85,21 @@ export interface PlacePharmacyOrderInput {
   deliveryAddress?: string;
 }
 
+export interface AddDoctorInput {
+  name: string;
+  department: Department;
+  qualification: string;
+  experienceYears: number;
+  consultationFee: number;
+  roomNumber: string;
+  availableSlots: string[];
+}
+
 interface HmsContextValue {
   state: HmsState;
+  session: AuthSession | null;
+  login: (session: AuthSession) => void;
+  logout: () => void;
   syncMode: 'supabase' | 'local';
   lastSyncAt: string;
   toasts: SyncToast[];
@@ -95,6 +111,13 @@ interface HmsContextValue {
   updateQueueVitals: (queueId: string, vitals: Vitals) => void;
   startConsultation: (queueId: string) => void;
   callNextPatient: (doctorId?: string) => QueueEntry | null;
+  holdQueueToken: (queueId: string) => void;
+  cancelQueueToken: (queueId: string) => void;
+  rescheduleQueueToken: (
+    queueId: string,
+    timeSlot: string,
+    appointmentDate?: string
+  ) => void;
   completeConsultation: (queueId: string) => void;
   dispatchPrescription: (input: DispatchPrescriptionInput) => Prescription;
   addManualLabOrder: (input: {
@@ -110,6 +133,9 @@ interface HmsContextValue {
     remarks: string
   ) => void;
   placePharmacyOrder: (input: PlacePharmacyOrderInput) => PharmacyOrder;
+  addDoctor: (input: AddDoctorInput) => Doctor;
+  updateDoctor: (doctorId: string, patch: Partial<Doctor>) => void;
+  toggleDoctorSlot: (doctorId: string, slot: string) => void;
   resetDemoData: () => void;
 }
 
@@ -123,8 +149,9 @@ export function sortQueueEntries(entries: QueueEntry[]): QueueEntry[] {
   const statusWeight: Record<QueueEntry['status'], number> = {
     'In Consultation': 0,
     Waiting: 1,
-    Completed: 2,
-    Cancelled: 3,
+    'On Hold': 2,
+    Completed: 3,
+    Cancelled: 4,
   };
 
   return [...entries].sort((a, b) => {
@@ -162,12 +189,28 @@ function loadInitialState(): HmsState {
   return seeded;
 }
 
+function loadInitialSession(): AuthSession | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AuthSession;
+      if (parsed && parsed.role && parsed.userId) return parsed;
+    }
+  } catch {
+    // Ignore invalid session
+  }
+  return null;
+}
+
 const HmsContext = createContext<HmsContextValue | null>(null);
 
 export const HmsProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [state, setState] = useState<HmsState>(() => loadInitialState());
+  const [session, setSession] = useState<AuthSession | null>(() =>
+    loadInitialSession()
+  );
   const [lastSyncAt, setLastSyncAt] = useState<string>(() =>
     new Date().toISOString()
   );
@@ -200,18 +243,35 @@ export const HmsProvider: React.FC<{ children: React.ReactNode }> = ({
       channelRef.current = channel;
       channel.onmessage = (event) => {
         const payload = event.data as {
+          type?: 'STATE_SYNC' | 'SESSION_SYNC';
           senderId: string;
-          nextState: HmsState;
+          nextState?: HmsState;
+          nextSession?: AuthSession | null;
           toast?: { message: string; module: string };
         };
         if (!payload || payload.senderId === tabIdRef.current) return;
-        setState(payload.nextState);
-        setLastSyncAt(new Date().toISOString());
-        if (payload.toast) {
-          pushToast(
-            `${payload.toast.message} (Synced)`,
-            payload.toast.module
-          );
+
+        if (payload.type === 'SESSION_SYNC') {
+          setSession(payload.nextSession ?? null);
+          setLastSyncAt(new Date().toISOString());
+          if (payload.toast) {
+            pushToast(
+              `${payload.toast.message} (Synced)`,
+              payload.toast.module
+            );
+          }
+          return;
+        }
+
+        if (payload.nextState) {
+          setState(payload.nextState);
+          setLastSyncAt(new Date().toISOString());
+          if (payload.toast) {
+            pushToast(
+              `${payload.toast.message} (Synced)`,
+              payload.toast.module
+            );
+          }
         }
       };
     }
@@ -224,6 +284,14 @@ export const HmsProvider: React.FC<{ children: React.ReactNode }> = ({
           setLastSyncAt(new Date().toISOString());
         } catch {
           // Ignore malformed event
+        }
+      }
+      if (e.key === SESSION_STORAGE_KEY) {
+        try {
+          setSession(e.newValue ? (JSON.parse(e.newValue) as AuthSession) : null);
+          setLastSyncAt(new Date().toISOString());
+        } catch {
+          // Ignore malformed session
         }
       }
     };
@@ -837,6 +905,216 @@ export const HmsProvider: React.FC<{ children: React.ReactNode }> = ({
     [commitState, state.prescriptions]
   );
 
+  const login = useCallback(
+    (nextSession: AuthSession) => {
+      setSession(nextSession);
+      try {
+        window.localStorage.setItem(
+          SESSION_STORAGE_KEY,
+          JSON.stringify(nextSession)
+        );
+      } catch {
+        // Ignore storage error
+      }
+      channelRef.current?.postMessage({
+        type: 'SESSION_SYNC',
+        senderId: tabIdRef.current,
+        nextSession,
+        toast: {
+          message: `Signed in as ${nextSession.name} (${nextSession.role.toUpperCase()})`,
+          module: 'RBAC Session',
+        },
+      });
+      pushToast(
+        `Welcome ${nextSession.name} — ${nextSession.role.toUpperCase()} Portal active`,
+        'RBAC Session'
+      );
+    },
+    [pushToast]
+  );
+
+  const logout = useCallback(() => {
+    setSession(null);
+    try {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    channelRef.current?.postMessage({
+      type: 'SESSION_SYNC',
+      senderId: tabIdRef.current,
+      nextSession: null,
+      toast: {
+        message: 'Session signed out',
+        module: 'RBAC Session',
+      },
+    });
+  }, []);
+
+  const holdQueueToken = useCallback(
+    (queueId: string) => {
+      const target = state.queue.find((q) => q.id === queueId);
+      if (!target) return;
+      const nextStatus = target.status === 'On Hold' ? 'Waiting' : 'On Hold';
+      commitState(
+        (prev) => ({
+          ...prev,
+          queue: prev.queue.map((q) =>
+            q.id === queueId
+              ? { ...q, status: nextStatus, updatedAt: new Date().toISOString() }
+              : q
+          ),
+        }),
+        {
+          message:
+            nextStatus === 'On Hold'
+              ? `Token #${target.tokenNumber} placed On Hold / Skipped`
+              : `Token #${target.tokenNumber} restored to Waiting queue`,
+          module: 'Doctor Console',
+        }
+      );
+    },
+    [commitState, state.queue]
+  );
+
+  const cancelQueueToken = useCallback(
+    (queueId: string) => {
+      const target = state.queue.find((q) => q.id === queueId);
+      if (!target) return;
+      commitState(
+        (prev) => ({
+          ...prev,
+          queue: prev.queue.map((q) =>
+            q.id === queueId
+              ? {
+                  ...q,
+                  status: 'Cancelled',
+                  updatedAt: new Date().toISOString(),
+                }
+              : q
+          ),
+        }),
+        {
+          message: `Token #${target.tokenNumber} cancelled by patient`,
+          module: 'Patient Portal',
+        }
+      );
+    },
+    [commitState, state.queue]
+  );
+
+  const rescheduleQueueToken = useCallback(
+    (queueId: string, timeSlot: string, appointmentDate?: string) => {
+      const target = state.queue.find((q) => q.id === queueId);
+      if (!target) return;
+      commitState(
+        (prev) => ({
+          ...prev,
+          queue: prev.queue.map((q) =>
+            q.id === queueId
+              ? {
+                  ...q,
+                  timeSlot,
+                  appointmentDate: appointmentDate ?? q.appointmentDate,
+                  status: q.status === 'On Hold' ? 'Waiting' : q.status,
+                  updatedAt: new Date().toISOString(),
+                }
+              : q
+          ),
+        }),
+        {
+          message: `Token #${target.tokenNumber} rescheduled to ${timeSlot}`,
+          module: 'Patient Portal',
+        }
+      );
+    },
+    [commitState, state.queue]
+  );
+
+  const addDoctor = useCallback(
+    (input: AddDoctorInput): Doctor => {
+      const newDoc: Doctor = {
+        id: `doc-${Date.now().toString(36)}`,
+        name: input.name.trim(),
+        department: input.department,
+        qualification: input.qualification.trim(),
+        experienceYears: input.experienceYears,
+        consultationFee: input.consultationFee,
+        rating: 4.8,
+        roomNumber: input.roomNumber.trim(),
+        availableSlots:
+          input.availableSlots.length > 0
+            ? input.availableSlots
+            : ['09:30 AM', '10:30 AM', '11:30 AM', '04:00 PM'],
+        disabledSlots: [],
+        status: 'Available',
+      };
+
+      commitState(
+        (prev) => ({
+          ...prev,
+          doctors: [...prev.doctors, newDoc],
+        }),
+        {
+          message: `${newDoc.name} (${newDoc.department}) added to OPD roster`,
+          module: 'Admin Console',
+        }
+      );
+
+      return newDoc;
+    },
+    [commitState]
+  );
+
+  const updateDoctor = useCallback(
+    (doctorId: string, patch: Partial<Doctor>) => {
+      const target = state.doctors.find((d) => d.id === doctorId);
+      commitState(
+        (prev) => ({
+          ...prev,
+          doctors: prev.doctors.map((d) =>
+            d.id === doctorId ? { ...d, ...patch } : d
+          ),
+        }),
+        target
+          ? {
+              message: `Updated ${target.name} (${patch.status ?? 'OPD Schedule'})`,
+              module: 'Admin Console',
+            }
+          : undefined
+      );
+    },
+    [commitState, state.doctors]
+  );
+
+  const toggleDoctorSlot = useCallback(
+    (doctorId: string, slot: string) => {
+      const target = state.doctors.find((d) => d.id === doctorId);
+      commitState(
+        (prev) => ({
+          ...prev,
+          doctors: prev.doctors.map((d) => {
+            if (d.id !== doctorId) return d;
+            const disabled = new Set(d.disabledSlots ?? []);
+            if (disabled.has(slot)) {
+              disabled.delete(slot);
+            } else {
+              disabled.add(slot);
+            }
+            return { ...d, disabledSlots: Array.from(disabled) };
+          }),
+        }),
+        target
+          ? {
+              message: `Toggled ${slot} slot for ${target.name}`,
+              module: 'Admin Console',
+            }
+          : undefined
+      );
+    },
+    [commitState, state.doctors]
+  );
+
   const resetDemoData = useCallback(() => {
     const fresh = createSeedState();
     commitState(() => fresh, {
@@ -859,6 +1137,9 @@ export const HmsProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const value: HmsContextValue = {
     state,
+    session,
+    login,
+    logout,
     syncMode: isSupabaseConfigured ? 'supabase' : 'local',
     lastSyncAt,
     toasts,
@@ -870,12 +1151,18 @@ export const HmsProvider: React.FC<{ children: React.ReactNode }> = ({
     updateQueueVitals,
     startConsultation,
     callNextPatient,
+    holdQueueToken,
+    cancelQueueToken,
+    rescheduleQueueToken,
     completeConsultation,
     dispatchPrescription,
     addManualLabOrder,
     updateLabStatus,
     publishLabReport,
     placePharmacyOrder,
+    addDoctor,
+    updateDoctor,
+    toggleDoctorSlot,
     resetDemoData,
   };
 

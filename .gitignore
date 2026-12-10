@@ -20,3 +20,4 @@ dist-ssr
 .vercel
 .vscode/*
 !.vscode/extensions.json
+.env*
